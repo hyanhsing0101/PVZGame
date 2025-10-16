@@ -1,0 +1,197 @@
+package com.pvz.game.entities.zombies;
+
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.Animation;
+import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
+import com.badlogic.gdx.math.Rectangle;
+import com.badlogic.gdx.utils.Array;
+import com.pvz.game.Constants;
+import com.pvz.game.entities.Zombie;
+
+public class Coneheadzombie extends Zombie {
+    private static final int MAX_HEALTH = 640;
+    private static final float SPEED = 30f;
+    private static final int DAMAGE = 100;
+
+    private static final float RENDER_WIDTH = 130f;
+    private static final float RENDER_HEIGHT = 130f;
+
+    // Animations
+    private Animation<TextureRegion> walkingAnimation;
+    private Animation<TextureRegion> eatingAnimation;
+    private float animationTime;
+    private Array<Texture> textures;
+
+    // Death animations (shared by all zombies)
+    private static Animation<TextureRegion> sharedHeadAnimation;
+    private static Animation<TextureRegion> sharedDeadAnimation;
+    private static Array<Texture> sharedTextures;
+    private static boolean sharedAnimationsLoaded = false;
+
+    public Coneheadzombie(int row, float x) {
+        super(row, x, MAX_HEALTH, SPEED, DAMAGE);
+
+        this.animationTime = 0;
+        this.textures = new Array<>();
+
+        // Load shared death animations (only once)
+        if (!sharedAnimationsLoaded) {
+            loadSharedDeathAnimations();
+            sharedAnimationsLoaded = true;
+        }
+
+        // Load zombie-specific animations
+        loadAnimations();
+
+        // Calculate Y position based on row
+        this.y = Constants.GRID_OFFSET_Y + row * Constants.CELL_HEIGHT + Constants.CELL_HEIGHT / 2f - RENDER_HEIGHT / 2f;
+    }
+
+    private static void loadSharedDeathAnimations() {
+        sharedTextures = new Array<>();
+        try {
+            // Load head animation (12 frames)
+            Array<TextureRegion> headFrames = new Array<>();
+            for (int i = 1; i <= 12; i++) {
+                Texture tex = new Texture(Gdx.files.internal("images/zombies/head/head" + i + ".png"));
+                sharedTextures.add(tex);
+                headFrames.add(new TextureRegion(tex));
+            }
+            sharedHeadAnimation = new Animation<>(0.1f, headFrames, Animation.PlayMode.NORMAL);
+
+            // Load dead animation (10 frames)
+            Array<TextureRegion> deadFrames = new Array<>();
+            for (int i = 1; i <= 10; i++) {
+                Texture tex = new Texture(Gdx.files.internal("images/zombies/dead/dead" + i + ".png"));
+                sharedTextures.add(tex);
+                deadFrames.add(new TextureRegion(tex));
+            }
+            sharedDeadAnimation = new Animation<>(0.1f, deadFrames, Animation.PlayMode.NORMAL);
+
+            System.out.println("Shared death animations loaded");
+        } catch (Exception e) {
+            System.err.println("Failed to load shared death animations: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+
+    private void loadAnimations() {
+        try {
+            // Load walking animation (18 frames)
+            Array<TextureRegion> walkingFrames = new Array<>();
+            for (int i = 1; i <= 21; i++) {
+                Texture tex = new Texture(Gdx.files.internal("images/zombies/coneheadzombie/walking/walking" + i + ".png"));
+                textures.add(tex);
+                walkingFrames.add(new TextureRegion(tex));
+            }
+            walkingAnimation = new Animation<>(0.1f, walkingFrames, Animation.PlayMode.LOOP);
+
+            // Load eating animation (21 frames)
+            Array<TextureRegion> eatingFrames = new Array<>();
+            for (int i = 1; i <= 11; i++) {
+                Texture tex = new Texture(Gdx.files.internal("images/zombies/coneheadzombie/eating/eating" + i + ".png"));
+                textures.add(tex);
+                eatingFrames.add(new TextureRegion(tex));
+            }
+            eatingAnimation = new Animation<>(0.1f, eatingFrames, Animation.PlayMode.LOOP);
+
+            System.out.println("Coneheadzombie animations loaded: walking(21), eating(11)");
+        } catch (Exception e) {
+            System.err.println("Failed to load coneheadzombie animations: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+
+    @Override
+    public void update(float delta) {
+        if (!alive && state != ZombieState.DYING) return;
+
+        // Update animation
+        animationTime += delta;
+
+        // Check if death animation finished
+        if (state == ZombieState.DYING) {
+            if (sharedDeadAnimation.isAnimationFinished(animationTime) &&
+                    sharedHeadAnimation.isAnimationFinished(animationTime)) {
+                // Both animations finished, remove zombie
+                alive = false;
+            }
+            return;
+        }
+
+        // Call parent update (handles movement and state)
+        super.update(delta);
+    }
+
+    @Override
+    public void takeDamage(int damage) {
+        super.takeDamage(damage);
+        // Start death animation when health reaches 0
+        if (health <= 0 && state != ZombieState.DYING) {
+            state = ZombieState.DYING;
+            animationTime = 0; // Reset animation time for death
+            System.out.println("Coneheadzombie is dying!");
+        }
+    }
+
+    @Override
+    public void render(SpriteBatch batch) {
+        if (!alive && state != ZombieState.DYING) return;
+
+        if (state == ZombieState.DYING) {
+            // Render both death animations simultaneously
+            if (sharedDeadAnimation != null) {
+                TextureRegion deadFrame = sharedDeadAnimation.getKeyFrame(animationTime);
+                batch.draw(deadFrame, x, y, RENDER_WIDTH, RENDER_HEIGHT);
+            }
+            if (sharedHeadAnimation != null) {
+                TextureRegion headFrame = sharedHeadAnimation.getKeyFrame(animationTime);
+                batch.draw(headFrame, x, y + 20, RENDER_WIDTH, RENDER_HEIGHT);
+            }
+        } else if (state == ZombieState.WALKING) {
+            if (walkingAnimation != null) {
+                TextureRegion currentFrame = walkingAnimation.getKeyFrame(animationTime);
+                applySlowTint(batch); // 应用减速颜色
+                batch.draw(currentFrame, x, y, RENDER_WIDTH, RENDER_HEIGHT);
+                resetColor(batch); // 重置颜色
+            }
+        } else if (state == ZombieState.EATING) {
+            if (eatingAnimation != null) {
+                TextureRegion currentFrame = eatingAnimation.getKeyFrame(animationTime);
+                applySlowTint(batch); // 应用减速颜色
+                batch.draw(currentFrame, x, y, RENDER_WIDTH, RENDER_HEIGHT);
+                resetColor(batch); // 重置颜色
+            }
+        }
+    }
+
+    @Override
+    protected void onReachEnd() {
+        System.out.println("Coneheadzombie reached the end! Game Over!");
+        // TODO: Trigger game over
+    }
+
+    @Override
+    public void dispose() {
+        for (Texture tex : textures) {
+            tex.dispose();
+        }
+    }
+
+    // Static method to dispose shared textures when game ends
+    public static void disposeShared() {
+        if (sharedTextures != null) {
+            for (Texture tex : sharedTextures) {
+                tex.dispose();
+            }
+            sharedAnimationsLoaded = false;
+        }
+    }
+
+    // Collision detection
+    public Rectangle getBounds() {
+        return new Rectangle(x, y, RENDER_WIDTH, RENDER_HEIGHT);
+    }
+}
